@@ -1,0 +1,18 @@
+INFO:     Will watch for changes in these directories: ['/Users/abdulhaseeb/PMRU/Chatbots/GovTech-ragbot-v3']
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     Started reloader process [51042] using WatchFiles
+warning: The `fitz` API is deprecated and will be removed in future. Use `import pymupdf` instead.
+INFO:     Started server process [51045]
+INFO:     Waiting for application startup.
+INFO:backend.main:🚀 Starting Unified GovTech Backend...
+INFO:backend.main:✅ Google Gemini initialized (gemini-4-hydrogen)
+INFO:backend.main:✅ Brave Search initialized
+INFO:sentence_transformers.SentenceTransformer:Load pretrained SentenceTransformer: sentence-transformers/all-MiniLM-L6-v2
+/Users/abdulhaseeb/PMRU/Chatbots/GovTech-ragbot-v3/.venv/lib/python3.12/site-packages/qdrant_client/qdrant_remote.py:290: UserWarning: Failed to obtain server version. Unable to check client-server compatibility. Set check_compatibility=False to skip version check.
+  show_warning(
+INFO:sentence_transformers.SentenceTransformer:Load pretrained SentenceTransformer: sentence-transformers/all-MiniLM-L6-v2
+INFO:backend.main:✅ Legal vector store initialized (mode=local)
+INFO:backend.main:✅ Legal Gemini client initialized
+INFO:backend.main:✅ Legal orchestrator initialized
+INFO:backend.main:✅ Unified GovTech Backend ready!
+INFO:     Application startup complete.

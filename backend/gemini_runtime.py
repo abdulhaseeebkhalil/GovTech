@@ -23,7 +23,14 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-FALLBACK_MODELS = ["gemini-3.7-flash", "gemini-flash-latest", "gemini-3.5-flash"]
+FALLBACK_MODELS = ["gemini-flash-latest", "gemini-3.5-flash"]
+
+# Bound worst-case latency: a stalled/overloaded model must not hang the request.
+# A single call gets REQUEST_TIMEOUT_MS; the whole retry/fallback sequence is
+# capped by TOTAL_TIMEOUT_S so a chat request can never block for minutes.
+REQUEST_TIMEOUT_MS = int(os.getenv("GEMINI_REQUEST_TIMEOUT_MS", "45000"))
+TOTAL_TIMEOUT_S = float(os.getenv("GEMINI_TOTAL_TIMEOUT_S", "90"))
+MAX_ATTEMPTS_PER_MODEL = 2
 
 
 class GeminiModel:
@@ -31,7 +38,10 @@ class GeminiModel:
 
     def __init__(self, api_key: str, model_name: str):
         self._api_key = api_key
-        self._client = genai.Client(api_key=api_key)
+        self._client = genai.Client(
+            api_key=api_key,
+            http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_MS),
+        )
         self._model_name = model_name
 
     def generate_content(
@@ -57,9 +67,13 @@ class GeminiModel:
 
         models_to_try = [self._model_name] + [m for m in FALLBACK_MODELS if m != self._model_name]
         last_exception = None
+        deadline = time.monotonic() + TOTAL_TIMEOUT_S
 
         for model in models_to_try:
-            for attempt in range(3):
+            for attempt in range(MAX_ATTEMPTS_PER_MODEL):
+                if time.monotonic() >= deadline:
+                    logger.warning(f"⚠️ Gemini total time budget ({TOTAL_TIMEOUT_S}s) exceeded.")
+                    raise last_exception or TimeoutError("Gemini request exceeded total time budget")
                 try:
                     return self._client.models.generate_content(
                         model=model,
@@ -69,17 +83,28 @@ class GeminiModel:
                 except Exception as exc:
                     err_str = str(exc).lower()
                     last_exception = exc
-                    if "503" in err_str or "unavailable" in err_str or "high demand" in err_str or "429" in err_str or "quota" in err_str:
-                        wait_sec = (attempt + 1) * 2
+                    # Quota exhaustion (429) is per-model and won't recover by
+                    # retrying, so skip straight to the next model (its own quota
+                    # bucket may still have room).
+                    quota_exhausted = (
+                        "resource_exhausted" in err_str
+                        or "quota" in err_str
+                        or "429" in err_str
+                    )
+                    retryable = (not quota_exhausted) and any(k in err_str for k in (
+                        "503", "unavailable", "high demand",
+                        "504", "deadline", "timeout",
+                    ))
+                    if retryable and attempt < MAX_ATTEMPTS_PER_MODEL - 1:
+                        wait_sec = attempt + 1
                         logger.warning(
-                            f"⚠️ Gemini {model} error (attempt {attempt+1}/3): {exc}. Retrying in {wait_sec}s..."
+                            f"⚠️ Gemini {model} error (attempt {attempt+1}/{MAX_ATTEMPTS_PER_MODEL}): {exc}. Retrying in {wait_sec}s..."
                         )
                         time.sleep(wait_sec)
                         continue
-                    else:
-                        # Non-retryable error for this model (e.g. 404), break to try fallback model
-                        logger.warning(f"⚠️ Gemini model {model} failed: {exc}. Trying fallback model...")
-                        break
+                    # Non-retryable, or attempts exhausted: try the next fallback model
+                    logger.warning(f"⚠️ Gemini model {model} failed: {exc}. Trying fallback model...")
+                    break
 
         raise last_exception or RuntimeError("All Gemini models failed")
 
